@@ -1,0 +1,6 @@
+# pliki dla Windows zostają bajt w bajt (BOM + CRLF są potrzebne PowerShellowi 5.1 i cmd)
+*.ps1  -text
+*.psd1 -text
+*.bat  -text
+*.txt  -text
+*.cs   -text

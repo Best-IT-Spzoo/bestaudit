@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: write
+  id-token: write   # logowanie do Azure (OIDC) przy podpisie – bez haseł w repozytorium
+
+# Przebiegi na tej samej gałęzi po kolei: dwa naraz tworzyłyby dwa szkice tej samej wersji (szkic nie zakłada tagu).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Testy – Windows PowerShell 5.1
+        shell: powershell
+        run: |   # błąd jako adnotacja: widać ją w podsumowaniu przebiegu bez otwierania logów
+          try { ./tests/BestAudit.Tests.ps1 }
+          catch { Write-Host ("::error::{0} @ {1}:{2}" -f ($_.Exception.Message -replace '\r?\n', ' | '), $_.InvocationInfo.ScriptName, $_.InvocationInfo.ScriptLineNumber); exit 1 }
+
+      - name: Testy – PowerShell 7
+        shell: pwsh
+        run: |   # błąd jako adnotacja: widać ją w podsumowaniu przebiegu bez otwierania logów
+          try { ./tests/BestAudit.Tests.ps1 }
+          catch { Write-Host ("::error::{0} @ {1}:{2}" -f ($_.Exception.Message -replace '\r?\n', ' | '), $_.InvocationInfo.ScriptName, $_.InvocationInfo.ScriptLineNumber); exit 1 }
+
+      # Usługa odbioru (server/, Go) i cała droga wysyłki: BestAudit.ps1 w Windows PowerShell 5.1 -> usługa -> atrapa Nextclouda.
+      - name: Usługa odbioru – testy Go
+        shell: pwsh
+        working-directory: server
+        run: |
+          go vet ./...
+          if ($LASTEXITCODE) { Write-Host "::error::go vet - usługa odbioru"; exit 1 }
+          go test -count=1 ./...
+          if ($LASTEXITCODE) { Write-Host "::error::go test - usługa odbioru"; exit 1 }
+
+      - name: Wysyłka od początku do końca – Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          go build -C server -o "$env:RUNNER_TEMP\odbior.exe" .
+          if ($LASTEXITCODE) { Write-Host "::error::go build - usługa odbioru"; exit 1 }
+          $nc = "$env:RUNNER_TEMP\nc"; New-Item -ItemType Directory $nc | Out-Null
+          $p1 = Start-Process python -ArgumentList 'tests/e2e/fakenc.py', $nc -PassThru -NoNewWindow
+          Start-Sleep 2
+          $env:NC_URL = 'http://127.0.0.1:18080'; $env:NC_USER = 'tech'; $env:NC_PASSWORD = 'haslo'; $env:LISTEN = '127.0.0.1:8080'
+          $p2 = Start-Process "$env:RUNNER_TEMP\odbior.exe" -PassThru -NoNewWindow -RedirectStandardError "$env:RUNNER_TEMP\odbior.log"
+          Start-Sleep 3
+          $ok = $true
+          try { ./tests/e2e/wysylka.ps1 -NcDir $nc }
+          catch { Write-Host ("::error::{0}" -f ($_.Exception.Message -replace '\r?\n', ' | ')); $ok = $false }
+          Stop-Process -Id $p1.Id, $p2.Id -ErrorAction SilentlyContinue
+          Get-Content "$env:RUNNER_TEMP\odbior.log" -ErrorAction SilentlyContinue
+          if (-not $ok) { exit 1 }
+
+      - name: Analiza kodu (PSScriptAnalyzer)
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $r = Invoke-ScriptAnalyzer -Path src/BestAudit/BestAudit.ps1 -Settings tests/PSScriptAnalyzerSettings.psd1
+          $r | Format-Table RuleName, Severity, Line, Message -AutoSize -Wrap | Out-String -Width 220 | Write-Host
+          if ($r) { throw "PSScriptAnalyzer: $(@($r).Count) uwag" }
+
+      - name: Wersja
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path src/BestAudit/BestAudit.ps1 -Pattern "^\`$Version\s*=\s*'(.+)'").Matches[0].Groups[1].Value
+          "VER=$v" >> $env:GITHUB_ENV
+          "EXE=BestAudit-$v.exe" >> $env:GITHUB_ENV
+          "ZIP=BestAudit-$v.zip" >> $env:GITHUB_ENV
+
+      # Podpis tylko na main (szkic wydania), inne gałęzie budują to samo bez podpisu. Certyfikat zostaje w Azure
+      # Artifact Signing, workflow dostaje jednorazowy token przez OIDC. Zmienne repozytorium: AZURE_CLIENT_ID,
+      # AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, ARTIFACT_SIGNING_ENDPOINT, ARTIFACT_SIGNING_ACCOUNT, ARTIFACT_SIGNING_PROFILE.
+      # Najpierw skrypt (trafia podpisany do exe i do ZIP), potem exe. Znacznik czasu: podpis ważny po wygaśnięciu certyfikatu.
+      - name: Logowanie do Azure (podpis)
+        if: github.ref == 'refs/heads/main'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Podpis BestAudit.ps1
+        if: github.ref == 'refs/heads/main'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\src\BestAudit\BestAudit.ps1
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Budowa exe
+        shell: powershell
+        run: ./src/Launcher/Build.ps1
+
+      - name: Podpis exe
+        if: github.ref == 'refs/heads/main'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\${{ env.EXE }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # Tak, jak zobaczy to serwer klienta: Windows PowerShell 5.1. Podpis ważny i ze znacznikiem czasu (na main),
+      # a exe naprawdę uruchamia skrypt i przekazuje mu parametry (także ze spacją).
+      - name: Sprawdzenie exe i podpisu
+        shell: powershell
+        run: |
+          if ($env:GITHUB_REF -eq 'refs/heads/main') {
+              foreach ($f in 'src/BestAudit/BestAudit.ps1', $env:EXE) {
+                  $s = Get-AuthenticodeSignature $f
+                  $s | Format-List Path, Status, StatusMessage, SignerCertificate, TimeStamperCertificate | Out-String -Width 220 | Write-Host
+                  if ($s.Status -ne 'Valid') { throw "Podpis ${f}: $($s.Status) - $($s.StatusMessage)" }
+                  if (-not $s.TimeStamperCertificate) { throw "Podpis $f bez znacznika czasu" }
+              }
+          }
+          $o = & ".\$env:EXE" -Action Status -LatencyTarget 'a b:1' 2>&1 | Out-String
+          Write-Host $o
+          if ($LASTEXITCODE) { throw "$env:EXE -Action Status: kod $LASTEXITCODE" }
+          if ($o -notmatch 'zainstalowany') { throw "$env:EXE nie uruchomil skryptu" }
+          (Get-Item $env:EXE).VersionInfo | Format-List CompanyName, ProductName, FileVersion | Out-String | Write-Host
+
+      # exe – dla osoby wykonującej pomiar; ZIP (podpisany skrypt + Uruchom.bat) – dla informatyka, który woli czytać kod.
+      - name: Paczki + SHA256
+        shell: pwsh
+        run: |
+          Compress-Archive -Path src/BestAudit -DestinationPath $env:ZIP
+          foreach ($f in $env:EXE, $env:ZIP) {
+              "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), $f | Set-Content "$f.sha256" -Encoding ascii
+              Get-Content "$f.sha256"
+          }
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: paczka
+          path: |
+            ${{ env.EXE }}
+            ${{ env.EXE }}.sha256
+            ${{ env.ZIP }}
+            ${{ env.ZIP }}.sha256
+
+      # Wersja ze skryptu ($Version) -> szkic wydania v<wersja>. Szkic odświeża się przy każdej zmianie na main;
+      # po teście ktoś z Best-IT klika 'Publish' i od tej chwili paczka tej wersji się nie zmienia.
+      # Szkic wskazuje zawsze ostatni commit z main, więc tag po 'Publish' trafia na kod, z którego zbudowano paczkę.
+      - name: Szkic wydania
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = $env:EXE, "$env:EXE.sha256", $env:ZIP, "$env:ZIP.sha256"
+          $r = gh release view "v$env:VER" --json isDraft 2>$null | ConvertFrom-Json
+          if (-not $r) { gh release create "v$env:VER" @files --draft --target $env:GITHUB_SHA --title "BestAudit $env:VER" --notes "Do pomiaru: $env:EXE (podpisany cyfrowo przez Best-IT). Dla informatyka: $env:ZIP z kodem. Zmiany: CHANGELOG.md. Sprawdzenie paczki: SECURITY.md." }
+          elseif ($r.isDraft) { gh release upload "v$env:VER" @files --clobber; if (-not $LASTEXITCODE) { gh release edit "v$env:VER" --target $env:GITHUB_SHA } }
+          else { "v$env:VER jest już opublikowana - podnieś `$Version, aby wydać zmiany." }
+          exit $LASTEXITCODE

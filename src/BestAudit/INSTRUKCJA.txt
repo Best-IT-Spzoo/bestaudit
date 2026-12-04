@@ -1,0 +1,84 @@
+﻿BestAudit - pomiar obciążenia serwera (Best-IT)
+================================================
+
+Po co: Best-IT sprawdza, jak naprawdę pracuje Państwa serwer, żeby dobrać
+serwer w chmurze do rzeczywistych potrzeb - nie za mały i nie za drogi.
+
+Zajmie to Panu/Pani około 5 minut na początku i 5 minut na końcu.
+Pomiar trwa zwykle 5 dni roboczych i w tym czasie nic nie trzeba robić.
+
+Pomoc w każdej chwili: Best-IT, tel. +48 61 679 16 00
+
+
+KROK 1. WYPAKUJ
+---------------
+Kliknij pobrany plik ZIP PRAWYM przyciskiem myszy i wybierz
+"Wyodrębnij wszystkie...", a potem "Wyodrębnij".
+Otworzy się folder BestAudit.
+
+
+KROK 2. URUCHOM
+---------------
+W folderze BestAudit kliknij dwukrotnie plik Uruchom.bat.
+
+Windows może pokazać ostrzeżenia - to normalne dla programów spoza sklepu:
+  * "System Windows ochronił ten komputer"
+      -> kliknij "Więcej informacji", potem "Uruchom mimo to".
+  * "Czy chcesz uruchomić ten plik? Wydawca: nieznany"
+      -> kliknij "Uruchom".
+  * "Czy chcesz zezwolić tej aplikacji na wprowadzanie zmian?"
+      -> kliknij "Tak" (potrzebne są uprawnienia administratora;
+         jeśli Windows pyta o hasło, a go nie znasz - poproś informatyka).
+
+Otworzy się okno "BestAudit" z logo Best-IT.
+
+
+KROK 3. ROZPOCZNIJ
+------------------
+1. Zostaw zalecane "5 dni roboczych" (najlepiej, żeby pomiar objął
+   dni 20-25 miesiąca, kiedy pracuje się najwięcej).
+2. Pole "Bazy danych są na innym serwerze" zaznacz tylko, jeśli tak jest.
+   Nie wiesz? Zostaw puste - pomiar i tak ruszy.
+3. Kliknij "Rozpocznij pomiar", potem "Tak".
+4. Jeśli pojawi się okno logowania do bazy danych: wpisz hasło
+   administratora SQL (zna je serwisant programów InsERT lub informatyk)
+   albo kliknij "Pomiń".
+5. Gotowe. Zamknij okno i pracuj normalnie. Na pulpicie pojawi się skrót
+   "BestAudit".
+
+Wylogowanie i restart serwera NIE przerywają pomiaru.
+
+
+KROK 4. PO ZAKOŃCZENIU POMIARU
+------------------------------
+1. Kliknij dwukrotnie skrót "BestAudit" na pulpicie
+   (i "Tak" w oknie Windows).
+2. Kliknij "Wyślij wynik do Best-IT", wpisz dane firmy i osoby, której
+   mamy przesłać raport, zaznacz prośbę o raport i kliknij "Wyślij".
+   Wynik pomiaru zawiera tylko liczby - bez tych danych nie wiemy, czyj jest.
+   Zgody marketingowe są dobrowolne.
+   Jeśli wysyłka się nie uda, program otworzy na pulpicie folder
+   "BestAudit - wynik" i powie, które 2 pliki z niego wysłać e-mailem.
+3. Kliknij "Odinstaluj". Program usunie się i cofnie wszystkie zmiany.
+
+Chcesz skończyć wcześniej? W tym samym oknie kliknij "Zakończ pomiar wcześniej".
+Chcesz zmierzyć jeszcze raz, np. 5 dni po 1-dniowym teście? Po zakończonym
+pomiarze kliknij w oknie "Nowy pomiar" - bez odinstalowania.
+Przycisk "Zamknij okno" zamyka tylko okno - pomiar trwa dalej w tle.
+Coś nie działa? Kliknij "Pokaż logi" na dole okna i prześlij ten plik do Best-IT.
+
+
+CO ZBIERAMY, A CZEGO NIE
+------------------------
+Zbieramy wyłącznie liczby: obciążenie procesora i dysków, zajętość pamięci,
+ruch sieciowy, liczbę sesji, statystyki SQL Server, rozmiary baz, historię
+kopii zapasowych, listę zainstalowanych programów i parametry sprzętu.
+
+NIE zbieramy: zawartości baz, dokumentów, plików, nazw użytkowników ani
+komputerów. Nazwy baz danych są zastępowane symbolami (DB_01, DB_02...).
+Plik C:\ProgramData\BestAudit\mapa_baz.csv z tłumaczeniem symboli na nazwy
+zostaje tylko u Państwa i nie trafia do wysyłanego pliku ZIP.
+
+Program niczego nie wysyła sam - wynik wysyła osoba, która go uruchomiła,
+przyciskiem "Wyślij".
+Narzut na serwer: poniżej 1% procesora.

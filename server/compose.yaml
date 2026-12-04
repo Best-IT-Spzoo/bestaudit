@@ -1,0 +1,20 @@
+# docker compose up -d --build   (instrukcja: docs/wdrozenie-odbioru.md)
+services:
+  odbior:
+    build: .
+    image: bestaudit-odbior:local
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8080:8080"          # tylko w LAN – z internetu wchodzi się przez reverse proxy z TLS
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    # Gdy NC_URL to publiczna nazwa Nextclouda, a z LAN-u nie działa NAT zwrotny – wskaż jego adres w LAN
+    # (certyfikat pozostaje ważny, bo nazwa się nie zmienia):
+    # extra_hosts:
+    #   - "nextcloud.example.pl:192.0.2.10"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
